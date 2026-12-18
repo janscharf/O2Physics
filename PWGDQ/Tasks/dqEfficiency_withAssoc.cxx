@@ -15,6 +15,7 @@
 #include "PWGDQ/Core/AnalysisCompositeCut.h"
 #include "PWGDQ/Core/AnalysisCut.h"
 #include "PWGDQ/Core/CutsLibrary.h"
+#include "PWGDQ/Core/DQConstants.h"
 #include "PWGDQ/Core/HistogramManager.h"
 #include "PWGDQ/Core/HistogramsLibrary.h"
 #include "PWGDQ/Core/MCSignal.h"
@@ -265,6 +266,7 @@ using MyEventsVtxCovGlobalMult = o2::soa::Join<o2::aod::ReducedEvents, o2::aod::
 using MyEventsVtxCovSelected = soa::Join<aod::ReducedEvents, aod::ReducedEventsExtended, aod::ReducedEventsVtxCov, aod::EventCuts, aod::ReducedMCEventLabels>;
 using MyEventsVtxCovGlobalMultSelected = o2::soa::Join<o2::aod::ReducedEvents, o2::aod::ReducedEventsExtended, o2::aod::ReducedEventsVtxCov, o2::aod::ReducedEventsGlobalTrk, aod::ReducedMCEventLabels, aod::EventCuts>;
 using MyEventsVtxCovSelectedInfo = soa::Join<aod::ReducedEvents, aod::ReducedEventsExtended, aod::ReducedEventsVtxCov, aod::EventCuts, aod::ReducedMCEventLabels, aod::ReducedEventsInfo>;
+using MyEventsVtxCovMultExtra = soa::Join<aod::ReducedEvents, aod::ReducedEventsExtended, aod::ReducedEventsVtxCov, aod::ReducedEventsMultPV, aod::ReducedEventsMultAll, aod::ReducedMCEventLabels>;
 using MyEventsVtxCovSelectedMultExtra = soa::Join<aod::ReducedEvents, aod::ReducedEventsExtended, aod::ReducedEventsVtxCov, aod::EventCuts, aod::ReducedEventsMultPV, aod::ReducedEventsMultAll, aod::ReducedMCEventLabels>;
 using MyEventsVtxCovSelectedQvector = soa::Join<aod::ReducedEvents, aod::ReducedEventsExtended, aod::ReducedEventsVtxCov, aod::EventCuts, aod::ReducedEventsQvector>;
 using MyEventsQvector = soa::Join<aod::ReducedEvents, aod::ReducedEventsExtended, aod::ReducedEventsQvector>;
@@ -362,9 +364,18 @@ struct AnalysisEventSelection {
 
   void init(o2::framework::InitContext& context)
   {
-    if (context.mOptions.get<bool>("processDummy")) {
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+    bool isAnyProcessEnabled = context.mOptions.get<bool>("processSkimmed") || context.mOptions.get<bool>("processSkimmedWithGlobalMults") || context.mOptions.get<bool>("processSkimmedWithMultExtra") || context.mOptions.get<bool>("processFillEvents");
+
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
       return;
     }
+
     VarManager::SetDefaultVarNames();
 
     fEventCut = new AnalysisCompositeCut(true);
@@ -491,7 +502,9 @@ struct AnalysisEventSelection {
       VarManager::ResetValues(0, VarManager::kNEventWiseVariables);
       VarManager::FillEvent<TEventFillMap>(event);
       if (event.has_reducedMCevent()) {
-        VarManager::FillEvent<VarManager::ObjTypes::ReducedEventMC>(event.reducedMCevent());
+        auto mcEvent = event.template reducedMCevent_as<TEventsMC>();
+        VarManager::FillEvent<VarManager::ObjTypes::ReducedEventMC>(mcEvent);
+        VarManager::FillEventMCMatch(event, mcEvent);
       }
 
       bool decision = false;
@@ -616,6 +629,11 @@ struct AnalysisEventSelection {
     runEventSelection<gkEventFillMapWithCov>(events, mcEvents);
     publishSelections<gkEventFillMapWithCov>(events);
   }
+  void processSkimmedWithMultExtra(MyEventsVtxCovMultExtra const& events, aod::ReducedMCEvents const& mcEvents)
+  {
+    runEventSelection<gkEventFillMapWithCovMultExtra>(events, mcEvents);
+    publishSelections<gkEventFillMapWithCovMultExtra>(events);
+  }
   void processFillEvents(MyEvents const& events) // Used to forward the event table from tablemaker, typical use for now is jet analysis.
   {
     for (auto const& event : events) {
@@ -636,6 +654,7 @@ struct AnalysisEventSelection {
 
   PROCESS_SWITCH(AnalysisEventSelection, processSkimmed, "Run event selection on DQ skimmed events", false);
   PROCESS_SWITCH(AnalysisEventSelection, processSkimmedWithGlobalMults, "Run event selection with global track multiplicity estimation", false);
+  PROCESS_SWITCH(AnalysisEventSelection, processSkimmedWithMultExtra, "Run event selection on DQ skimmed events, with vertex covariance and mult/occupancy event tables", false);
   PROCESS_SWITCH(AnalysisEventSelection, processFillEvents, "Fill storedReducedEvents table for use in JE framework", false);
   PROCESS_SWITCH(AnalysisEventSelection, processDummy, "Dummy function", true);
 };
@@ -688,9 +707,18 @@ struct AnalysisTrackSelection {
 
   void init(o2::framework::InitContext& context)
   {
-    if (context.mOptions.get<bool>("processDummy")) {
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+    bool isAnyProcessEnabled = context.mOptions.get<bool>("processSkimmed") || context.mOptions.get<bool>("processSkimmedWithCov");
+
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
       return;
     }
+
     VarManager::SetDefaultVarNames();
 
     fCurrentRun = 0;
@@ -818,6 +846,7 @@ struct AnalysisTrackSelection {
       VarManager::FillEvent<TEventFillMap>(event);
       if (event.has_reducedMCevent()) {
         VarManager::FillEvent<VarManager::ObjTypes::ReducedEventMC>(event.reducedMCevent());
+        VarManager::FillEventMCMatch(event, event.reducedMCevent());
       }
 
       auto track = assoc.template reducedtrack_as<TTracks>();
@@ -1023,9 +1052,18 @@ struct AnalysisMuonSelection {
 
   void init(o2::framework::InitContext& context)
   {
-    if (context.mOptions.get<bool>("processDummy")) {
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+    bool isAnyProcessEnabled = context.mOptions.get<bool>("processSkimmed") || context.mOptions.get<bool>("processSkimmedWithCov");
+
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
       return;
     }
+
     VarManager::SetDefaultVarNames();
 
     fCurrentRun = 0;
@@ -1298,6 +1336,17 @@ struct AnalysisPrefilterSelection {
   // Track related options
   Configurable<bool> fPropTrack{"cfgPropTrack", false, "Propgate tracks to associated collision to recalculate DCA and momentum vector"};
 
+  struct : ConfigurableGroup {
+    std::string prefix = "DCAFitterSettings";
+    Configurable<float> cfgMagField{"cfgMagField", 5.0, "Magnetic field value in kG"};
+    Configurable<bool> cfgPropToPCA{"cfgPropToPCA", true, "Propagate track to point of closes approach."};
+    Configurable<float> cfgMaxRadius{"cfgMaxRadius", 200.0, "Maximum radius in cm."};
+    Configurable<float> cfgMaxDZIni{"cfgMaxDZIni", 4.0, "Maximum DZIni."};
+    Configurable<float> cfgMinParamChange{"cfgMinParamChange", 1e-3, "Minimum change in parameter."};
+    Configurable<float> cfgMinRelChi2Change{"cfgMinRelChi2Change", 0.9, "Minimum relative change in chi2."};
+    Configurable<bool> cfgUseAbsDCA{"cfgUseAbsDCA", true, "Use absolute DCA value."};
+  } fConfigDCAFitter;
+
   std::map<uint32_t, uint32_t> fPrefilterMap;
   AnalysisCompositeCut* fPairCut = nullptr;
   uint32_t fPrefilterMask = 0;
@@ -1307,9 +1356,18 @@ struct AnalysisPrefilterSelection {
 
   void init(o2::framework::InitContext& context)
   {
-    if (context.mOptions.get<bool>("processDummy")) {
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+    bool isAnyProcessEnabled = context.mOptions.get<bool>("processBarrelSkimmed");
+
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
       return;
     }
+
     VarManager::SetDefaultVarNames();
 
     bool runPrefilter = true;
@@ -1377,10 +1435,9 @@ struct AnalysisPrefilterSelection {
       LOG(warn) << "No specified loose cut or track cuts for prefiltering. This task will do nothing.";
     }
 
-    VarManager::SetUseVars(AnalysisCut::fgUsedVars); // provide the list of required variables so that VarManager knows what to fill
-
-    VarManager::SetupTwoProngDCAFitter(5.0f, true, 200.0f, 4.0f, 1.0e-3f, 0.9f, true); // TODO: get these parameters from Configurables
-    VarManager::SetupTwoProngFwdDCAFitter(5.0f, true, 200.0f, 1.0e-3f, 0.9f, true);
+    VarManager::SetUseVars(AnalysisCut::fgUsedVars);
+    VarManager::SetupTwoProngDCAFitter(fConfigDCAFitter.cfgMagField.value, fConfigDCAFitter.cfgPropToPCA.value, fConfigDCAFitter.cfgMaxRadius.value, fConfigDCAFitter.cfgMaxDZIni.value, fConfigDCAFitter.cfgMinParamChange.value, fConfigDCAFitter.cfgMinRelChi2Change.value, fConfigDCAFitter.cfgUseAbsDCA.value);
+    VarManager::SetupTwoProngFwdDCAFitter(fConfigDCAFitter.cfgMagField.value, fConfigDCAFitter.cfgPropToPCA.value, fConfigDCAFitter.cfgMaxRadius.value, fConfigDCAFitter.cfgMinParamChange.value, fConfigDCAFitter.cfgMinRelChi2Change.value, fConfigDCAFitter.cfgUseAbsDCA.value);
   }
 
   template <uint32_t TTrackFillMap, typename TEvent, typename TTracks>
@@ -1499,9 +1556,18 @@ struct AnalysisPostPrefilterTrackSelection {
 
   void init(o2::framework::InitContext& context)
   {
-    if (context.mOptions.get<bool>("processDummy")) {
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+    bool isAnyProcessEnabled = context.mOptions.get<bool>("processSkimmed") || context.mOptions.get<bool>("processSkimmedWithCov");
+
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
       return;
     }
+
     VarManager::SetDefaultVarNames();
 
     fCurrentRun = 0;
@@ -1700,6 +1766,7 @@ struct AnalysisSameEventPairing {
   Produces<aod::DielectronsInfo> dielectronInfoList;
   Produces<aod::DielectronsAll> dielectronAllList;
   Produces<aod::DimuonsExtra> dimuonsExtraList;
+  Produces<aod::DimuonsInfo> dimuonInfoList;
   Produces<aod::DimuonsAll> dimuonAllList;
   Produces<aod::DileptonsMiniTreeGen> dileptonMiniTreeGen;
   Produces<aod::DileptonsMiniTreeRec> dileptonMiniTreeRec;
@@ -1807,17 +1874,24 @@ struct AnalysisSameEventPairing {
 
   void init(o2::framework::InitContext& context)
   {
-    if (context.mOptions.get<bool>("processDummy")) {
-      return;
-    }
     bool isMCGen = context.mOptions.get<bool>("processMCGen") || context.mOptions.get<bool>("processMCGenWithGrouping") || context.mOptions.get<bool>("processBarrelOnlySkimmed") || context.mOptions.get<bool>("processBarrelOnlySkimmedMultExtra");
-    VarManager::SetDefaultVarNames();
 
     fEnableBarrelHistos = context.mOptions.get<bool>("processAllSkimmed") || context.mOptions.get<bool>("processBarrelOnlySkimmed") || context.mOptions.get<bool>("processBarrelOnlySkimmedMultExtra") || context.mOptions.get<bool>("processBarrelOnlyWithCollSkimmed") || context.mOptions.get<bool>("processBarrelOnlyWithGlobalMultSkimmed");
     fEnableMuonHistos = context.mOptions.get<bool>("processAllSkimmed") || context.mOptions.get<bool>("processMuonOnlySkimmed") || context.mOptions.get<bool>("processMuonOnlyVertexingSkimmed");
     fEnableBarrelMuonHistos = context.mOptions.get<bool>("processElectronMuonSkimmed");
     fEnableBarrelMuonMixingHistos = context.mOptions.get<bool>("processMixingElectronMuonSkimmed");
+    bool isAnyProcessEnabled = fEnableBarrelHistos || fEnableMuonHistos || fEnableBarrelMuonHistos || fEnableBarrelMuonMixingHistos;
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
 
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
+      return;
+    }
+
+    VarManager::SetDefaultVarNames();
     // Keep track of all the histogram class names to avoid composing strings in the pairing loop
     TString histNames = "";
     TString cutNamesStr = fConfigCuts.pair.value;
@@ -2352,6 +2426,7 @@ struct AnalysisSameEventPairing {
     dielectronsExtraList.reserve(reserveSize);
     dimuonsExtraList.reserve(reserveSize);
     dielectronInfoList.reserve(reserveSize);
+    dimuonInfoList.reserve(reserveSize);
     dileptonInfoList.reserve(reserveSize);
     if (fConfigOptions.flatTables.value) {
       dielectronAllList.reserve(reserveSize);
@@ -2377,6 +2452,7 @@ struct AnalysisSameEventPairing {
       VarManager::ResetValues(0, VarManager::kNVars);
       VarManager::FillEvent<TEventFillMap>(event, dqefficiency_helpers::varValues()); // TEventFillMap: also fills occupancy etc. when the process function provides ReducedEventMultExtra
       VarManager::FillEvent<VarManager::ObjTypes::ReducedEventMC>(event.reducedMCevent(), dqefficiency_helpers::varValues());
+      VarManager::FillEventMCMatch(event, event.reducedMCevent(), dqefficiency_helpers::varValues());
 
       auto groupedAssocs = assocs.sliceBy(preslice, event.globalIndex());
       if (groupedAssocs.size() == 0) {
@@ -2554,6 +2630,9 @@ struct AnalysisSameEventPairing {
           dimuonList(event.globalIndex(), VarManager::fgValues[VarManager::kMass],
                      VarManager::fgValues[VarManager::kPt], VarManager::fgValues[VarManager::kEta], VarManager::fgValues[VarManager::kPhi],
                      t1.sign() + t2.sign(), twoTrackFilter, mcDecision);
+          if constexpr ((TTrackFillMap & VarManager::ObjTypes::ReducedTrackCollInfo) > 0) {
+            dimuonInfoList(t1.collisionId(), t1.trackId(), t2.trackId());
+          }
           if constexpr ((TTrackFillMap & VarManager::ObjTypes::ReducedMuonCollInfo) > 0) {
             dileptonInfoList(event.collisionId(), event.posX(), event.posY(), event.posZ());
           }
@@ -3257,6 +3336,7 @@ struct AnalysisSameEventPairing {
       }
       VarManager::FillEvent<gkEventFillMap>(event, dqefficiency_helpers::varValues());
       VarManager::FillEvent<VarManager::ObjTypes::ReducedEventMC>(event.reducedMCevent(), dqefficiency_helpers::varValues());
+      VarManager::FillEventMCMatch(event, event.reducedMCevent(), dqefficiency_helpers::varValues());
       // auto groupedMCTracks = mcTracks.sliceBy(perReducedMcGenEvent, event.reducedMCeventId());
       // groupedMCTracks.bindInternalIndicesTo(&mcTracks);
       // for (auto const& track : groupedMCTracks) {
@@ -3568,8 +3648,17 @@ struct AnalysisAsymmetricPairing {
 
   void init(o2::framework::InitContext& context)
   {
+    bool isAsymmetricPairingEnabled = context.mOptions.get<bool>("processKaonPionSkimmed") || context.mOptions.get<bool>("processKaonPionSkimmedMultExtra") || context.mOptions.get<bool>("processKaonPionPionSkimmed");
     bool isMCGen = context.mOptions.get<bool>("processMCGen") || context.mOptions.get<bool>("processMCGenWithEventSelection");
-    if (context.mOptions.get<bool>("processDummy")) {
+    bool isAnyProcessEnabled = isAsymmetricPairingEnabled || isMCGen;
+    bool isDummyEnabled = context.mOptions.get<bool>("processDummy");
+
+    if (isDummyEnabled && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
+    if (isDummyEnabled) {
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
       return;
     }
 
@@ -3988,6 +4077,10 @@ struct AnalysisAsymmetricPairing {
       VarManager::ResetValues(0, VarManager::kNVars);
       VarManager::FillEvent<TEventFillMap>(event, dqefficiency_helpers::varValues());
 
+      if (event.has_reducedMCevent()) {
+        VarManager::FillEventMCMatch(event, event.reducedMCevent(), dqefficiency_helpers::varValues());
+      }
+
       auto groupedLegAAssocs = legACandidateAssocs.sliceBy(preslice, event.globalIndex());
       if (groupedLegAAssocs.size() == 0) {
         continue;
@@ -4237,6 +4330,10 @@ struct AnalysisAsymmetricPairing {
       // Reset the fValues array
       VarManager::ResetValues(0, VarManager::kNVars);
       VarManager::FillEvent<TEventFillMap>(event, dqefficiency_helpers::varValues());
+
+      if (event.has_reducedMCevent()) {
+        VarManager::FillEventMCMatch(event, event.reducedMCevent(), dqefficiency_helpers::varValues());
+      }
 
       auto groupedLegAAssocs = legACandidateAssocs.sliceBy(preslice, event.globalIndex());
       if (groupedLegAAssocs.size() == 0) {
@@ -4574,13 +4671,14 @@ struct AnalysisDileptonTrack {
     bool isMCGen_energycorrelators = context.mOptions.get<bool>("processMCGenEnergyCorrelators") || context.mOptions.get<bool>("processMCGenEnergyCorrelatorsPion");
     bool isMCGen_energycorrelatorsME = context.mOptions.get<bool>("processMCGenEnergyCorrelatorsME") || context.mOptions.get<bool>("processMCGenEnergyCorrelatorsPionME");
 
+    bool isAnyProcessEnabled = isBarrel || isBarrelAsymmetric || isMuon || isMCGen || isMCGen_energycorrelators || isMCGen_energycorrelatorsME;
+    if (isDummy && isAnyProcessEnabled) {
+      LOG(fatal) << o2::dqconstants::messages::DummyAndProcessError;
+    }
+
     if (isDummy) {
-      if (isBarrel || isMuon || isBarrelAsymmetric || isMCGen) {
-        LOG(fatal) << "Dummy function is enabled even if there are normal process functions running! Fix your config!";
-      } else {
-        LOG(info) << "Dummy function is enabled. Skipping the rest of the init function";
-        return;
-      }
+      LOG(info) << o2::dqconstants::messages::DummyEnabled;
+      return;
     }
 
     fCurrentRun = 0;
